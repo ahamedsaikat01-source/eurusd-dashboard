@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>সৈকতের EUR/USD রিসার্চ</title>
+<style>
+  body { font-family: sans-serif; background:#10141c; color:#e6e9ef; margin:0; padding:16px; }
+  .card { background:#1a2030; border-radius:12px; padding:16px; margin-bottom:14px; }
+  h1 { font-size:20px; margin:0 0 8px; }
+  .big { font-size:28px; font-weight:bold; }
+  .up { color:#3ddc84; } .down { color:#ff5c5c; } .flat { color:#f0c040; }
+  button { background:#3b82f6; color:white; border:0; padding:12px 18px; border-radius:8px; font-size:16px; }
+  small { color:#9aa3b5; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>সৈকতের EUR/USD (১৫ মিনিট)</h1>
+  <div id="price" class="big">লোড হচ্ছে...</div>
+  <div id="signal"></div>
+  <small id="details"></small>
+</div>
+<div class="card">
+  <h1>ব্যাকটেস্ট</h1>
+  <button onclick="runBacktest()">ব্যাকটেস্ট চালাও</button>
+  <p id="bt"></p>
+  <small>এটা শুধু পুরোনো ডেটার ফল। ভবিষ্যতের গ্যারান্টি না।</small>
+</div>
+<script>
+let candles = [];
+
+function sma(arr, n, i) {
+  if (i < n - 1) return null;
+  let s = 0;
+  for (let k = i - n + 1; k <= i; k++) s += arr[k];
+  return s / n;
+}
+
+function rsi(arr, n, i) {
+  if (i < n) return null;
+  let g = 0, l = 0;
+  for (let k = i - n + 1; k <= i; k++) {
+    const d = arr[k] - arr[k - 1];
+    if (d > 0) g += d; else l -= d;
+  }
+  if (l === 0) return 100;
+  return 100 - 100 / (1 + g / l);
+}
+
+function signalAt(closes, i) {
+  const fast = sma(closes, 9, i);
+  const slow = sma(closes, 21, i);
+  const r = rsi(closes, 14, i);
+  if (fast === null || slow === null || r === null) return 0;
+  if (fast > slow && r < 70) return 1;
+  if (fast < slow && r > 30) return -1;
+  return 0;
+}
+
+async function load() {
+  const res = await fetch('/api/data');
+  const j = await res.json();
+  if (j.error) {
+    document.getElementById('price').textContent = 'সমস্যা: ' + j.error;
+    return;
+  }
+  candles = j.candles;
+  const closes = candles.map(c => c.close);
+  const i = closes.length - 1;
+  const s = signalAt(closes, i);
+  document.getElementById('price').textContent = closes[i].toFixed(5);
+  const el = document.getElementById('signal');
+  if (s === 1) { el.textContent = 'ঝোঁক: ওপরের দিকে'; el.className = 'up'; }
+  else if (s === -1) { el.textContent = 'ঝোঁক: নিচের দিকে'; el.className = 'down'; }
+  else { el.textContent = 'ঝোঁক: অস্পষ্ট, অপেক্ষা করো'; el.className = 'flat'; }
+  document.getElementById('details').textContent =
+    'এমএ৯: ' + sma(closes, 9, i).toFixed(5) +
+    ' | এমএ২১: ' + sma(closes, 21, i).toFixed(5) +
+    ' | আরএসআই: ' + rsi(closes, 14, i).toFixed(1);
+}
+
+function runBacktest() {
+  const closes = candles.map(c => c.close);
+  let wins = 0, total = 0;
+  for (let i = 30; i < closes.length - 1; i++) {
+    const s = signalAt(closes, i);
+    if (s === 0) continue;
+    total++;
+    const moved = closes[i + 1] - closes[i];
+    if ((s === 1 && moved > 0) || (s === -1 && moved < 0)) wins++;
+  }
+  const pct = total ? (wins / total * 100).toFixed(1) : 0;
+  document.getElementById('bt').textContent =
+    total + ' টা সিগন্যালের মধ্যে ' + wins + ' টা ঠিক। সঠিকতা: ' + pct + '%। ' +
+    (pct >= 55 ? 'পেআউট বিবেচনায় সীমারেখার ওপরে।' : '৫৫%-এর নিচে, এই নিয়ম বাদ দাও।');
+}
+
+load();
+setInterval(load, 300000);
+</script>
+</body>
+  </html>
